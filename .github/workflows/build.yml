@@ -1,0 +1,58 @@
+name: Mod APK derle
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Zip'i ac ve APK'yi bul
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          for z in *.zip; do unzip -o "$z" -d . ; done
+          if [ ! -f build.sh ]; then
+            f=$(find . -name build.sh | head -1)
+            test -n "$f" || { echo "HATA: build.sh bulunamadi (kaynak zip eksik)"; exit 1; }
+            cp -r "$(dirname "$f")"/. .
+          fi
+          apks=(*.apk)
+          if [ ${#apks[@]} -eq 0 ]; then
+            gh release download -p '*.apk' || { echo "HATA: APK yok. Release olarak yukleyin."; exit 1; }
+            apks=(*.apk)
+          fi
+          mv "${apks[0]}" orijinal.apk
+
+      - name: Android SDK paketleri
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-30" "build-tools;34.0.0" || true
+          test -f "$ANDROID_HOME/platforms/android-30/android.jar"
+
+      - name: apktool kur
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSL -o "$HOME/bin/apktool.jar" \
+            https://github.com/iBotPeaches/Apktool/releases/download/v2.10.0/apktool_2.10.0.jar
+          printf '#!/bin/sh\nexec java -jar "$HOME/bin/apktool.jar" "$@"\n' > "$HOME/bin/apktool"
+          chmod +x "$HOME/bin/apktool"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Derle ve imzala
+        run: |
+          export ANDROID_NDK="$ANDROID_NDK_LATEST_HOME"
+          bash build.sh orijinal.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tamamulanasker-mod
+          path: tamamulanasker-mod.apk
